@@ -35,6 +35,8 @@ module.exports = (
 		//   UltravisorBeaconWSFrameIdentity: "socket" makes WebSocket
 		//     heartbeat and deregister frames act on the socket's own beacon
 		//     instead of the BeaconID they name; "warn" only logs mismatches.
+		//   UltravisorBeaconJoinViaSession: true judges a beacon that logged
+		//     in on its session's user instead of a join secret.
 		//   UltravisorHTTPBeaconAdmission: "enforce" makes HTTP POST
 		//     /Beacon/Register pass the same join admission as the WebSocket
 		//     path; "audit" only logs what enforce would refuse.

@@ -100,6 +100,20 @@ Sessions establish who a beacon is. Admission decides whether it may join at all
 
 HTTP `/Beacon/Register` does not run this check unless `UltravisorHTTPBeaconAdmission` is set (see [HTTP registration](#http-registration) below).
 
+### Joining on a session
+
+A beacon logs in before it connects, so the hub already knows who it is. With `UltravisorBeaconJoinViaSession` set to `true`, the hub judges a beacon on that login instead of on a `JoinSecret`:
+
+- A beacon whose WebSocket upgrade (or HTTP `/Beacon/Register`) carried a logged-in session is sent to `AUTH_ValidateBeaconJoin` with `SessionUser` set to that session's user (`LoginID`, `IDUser`, `Roles`) and an empty `JoinSecret`. A `JoinSecret` it also sent is not used. The session ID itself is never sent.
+- A beacon without a session falls back to its `JoinSecret`, checked as before.
+- A beacon with neither is refused by the hub, without asking the auth beacon.
+
+The auth beacon decides what a logged-in user may join as. An auth provider that does not look at `SessionUser` sees an empty `JoinSecret` and refuses, so the key does nothing useful until the provider supports it. The bootstrap path for the auth beacon itself is unchanged.
+
+Admission is checked once, when the beacon registers. A session that later expires does not remove a registered beacon; the beacon logs in again whenever it reconnects.
+
+Like the other admission keys, it is left out of the hub's default configuration, so set it in `.ultravisor.json` yourself.
+
 ### When the auth beacon's connection drops
 
 When the auth beacon's WebSocket drops, the hub keeps its record (Status `Offline`) so the beacon can reclaim it on reconnect. The hub also keeps treating that record as the auth beacon. So the auth beacon's own reconnect is sent to itself to validate. Nothing answers, the dispatch times out, and the reconnect is refused. The beacon keeps retrying and keeps being refused, and logins and beacon joins fail the same way, until the hub restarts.

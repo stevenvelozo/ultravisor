@@ -4578,6 +4578,9 @@ class UltravisorAPIServer extends libPictService
 							&& tmpUpgradeSession.SessionID
 							&& tmpUpgradeSession.SessionID !== 'anonymous'
 							&& !tmpUpgradeSession.Anonymous);
+						// The logged-in user behind the upgrade, for
+						// UltravisorBeaconJoinViaSession admission.
+						pWebSocket._UpgradeSession = pWebSocket._Authenticated ? tmpUpgradeSession : null;
 						this._WebSocketServer.emit('connection', pWebSocket, pRequest);
 					}.bind(this));
 			}.bind(this));
@@ -5299,7 +5302,7 @@ class UltravisorAPIServer extends libPictService
 		if (tmpMode === 'audit')
 		{
 			let tmpReturn = fRegister();
-			this._auditHTTPBeaconAdmission(tmpBody);
+			this._auditHTTPBeaconAdmission(tmpBody, tmpSession);
 			return tmpReturn;
 		}
 
@@ -5349,7 +5352,7 @@ class UltravisorAPIServer extends libPictService
 				}
 				return fFinishOnce();
 			}
-		});
+		}, tmpSession);
 	}
 
 	/**
@@ -5357,7 +5360,7 @@ class UltravisorAPIServer extends libPictService
 	 * answered as before. Run admission in the background and log a register
 	 * that 'enforce' would refuse, once per beacon Name until it passes.
 	 */
-	_auditHTTPBeaconAdmission(pBody)
+	_auditHTTPBeaconAdmission(pBody, pSession)
 	{
 		let tmpName = String(pBody.Name);
 		this._admitBeaconForRegistration(pBody, (pError, pAdmitted, pRejectReason) =>
@@ -5375,7 +5378,7 @@ class UltravisorAPIServer extends libPictService
 			this._HTTPBeaconAdmissionAudited[tmpName] = true;
 			let tmpReason = pError ? (pError.message || String(pError)) : (pRejectReason || 'denied');
 			this.log.warn(`[Admission:audit] HTTP /Beacon/Register for ${JSON.stringify(tmpName)} would be refused under UltravisorHTTPBeaconAdmission=enforce: ${tmpReason}`);
-		});
+		}, pSession);
 	}
 
 	/**
@@ -5410,7 +5413,7 @@ class UltravisorAPIServer extends libPictService
 				return;
 			}
 			this._completeBeaconWSRegister(pWebSocket, pData, tmpCoordinator);
-		});
+		}, pWebSocket._UpgradeSession || null);
 	}
 
 	/**
@@ -5525,7 +5528,7 @@ class UltravisorAPIServer extends libPictService
 	 *
 	 * The callback is invoked exactly once: (pError, pAdmitted, pReason).
 	 */
-	_admitBeaconForRegistration(pData, fCallback)
+	_admitBeaconForRegistration(pData, fCallback, pSession)
 	{
 		// Config keys live in fable.ProgramConfiguration (gathered from
 		// .ultravisor.json + DefaultProgramConfiguration). fable.settings
@@ -5588,7 +5591,26 @@ class UltravisorAPIServer extends libPictService
 			return fCallback(null, false,
 				'No auth beacon connected; cannot validate beacon join in non-promiscuous mode');
 		}
-		tmpBridge.validateBeaconJoin(pData.Name || '', tmpJoinSecret, tmpCaps).then((pResult) =>
+
+		// UltravisorBeaconJoinViaSession: a beacon that logged in is judged
+		// on the user behind its session, and any join secret it sent is not
+		// used. Without a session it falls back to the join secret. Unset,
+		// the join secret is the only credential, as before.
+		let tmpSessionUser = null;
+		if (tmpConfig.UltravisorBeaconJoinViaSession === true)
+		{
+			tmpSessionUser = this._beaconJoinSessionUser(pSession);
+			if (!tmpSessionUser && !tmpJoinSecret)
+			{
+				return fCallback(null, false,
+					'Beacon join needs a logged-in session or a join secret; the beacon presented neither (did its login fail?)');
+			}
+			if (tmpSessionUser)
+			{
+				tmpJoinSecret = '';
+			}
+		}
+		tmpBridge.validateBeaconJoin(pData.Name || '', tmpJoinSecret, tmpCaps, tmpSessionUser).then((pResult) =>
 		{
 			if (pResult && pResult.Available && pResult.Allowed)
 			{
@@ -5620,6 +5642,28 @@ class UltravisorAPIServer extends libPictService
 			try { pWebSocket.close(4403, 'Beacon admission denied'); }
 			catch (pErr) { /* ignore */ }
 		}
+	}
+
+	/**
+	 * The user a beacon join is judged on under UltravisorBeaconJoinViaSession:
+	 * the identity fields of the session's user record, never the session ID.
+	 *
+	 * @param {object} [pSession] - an orator-authentication session
+	 * @returns {{ LoginID: string, IDUser: number, Roles: Array<string> }|null}
+	 *   null when there is no logged-in user
+	 */
+	_beaconJoinSessionUser(pSession)
+	{
+		let tmpRecord = pSession && pSession.UserRecord;
+		if (!tmpRecord || pSession.Anonymous || !pSession.SessionID || pSession.SessionID === 'anonymous')
+		{
+			return null;
+		}
+		return {
+			LoginID: String(tmpRecord.LoginID || ''),
+			IDUser: tmpRecord.IDUser || 0,
+			Roles: Array.isArray(tmpRecord.Roles) ? tmpRecord.Roles.slice() : []
+		};
 	}
 
 	/**

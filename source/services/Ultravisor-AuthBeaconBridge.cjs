@@ -164,14 +164,26 @@ class UltravisorAuthBeaconBridge extends libPictService
 		});
 	}
 
-	validateBeaconJoin(pBeaconName, pJoinSecret, pBeaconCapabilities)
+	/**
+	 * @param {string} pBeaconName
+	 * @param {string} pJoinSecret - '' when the join is judged on a session
+	 * @param {Array<string>} pBeaconCapabilities
+	 * @param {{ LoginID: string, IDUser: number, Roles: Array<string> }} [pSessionUser] - the
+	 *   logged-in user behind the beacon's connection (UltravisorBeaconJoinViaSession)
+	 */
+	validateBeaconJoin(pBeaconName, pJoinSecret, pBeaconCapabilities, pSessionUser)
 	{
-		return this._dispatchAuthAction('AUTH_ValidateBeaconJoin',
+		let tmpSettings =
 		{
 			BeaconName: pBeaconName || '',
 			JoinSecret: pJoinSecret || '',
 			Capabilities: Array.isArray(pBeaconCapabilities) ? pBeaconCapabilities : []
-		});
+		};
+		if (pSessionUser && typeof pSessionUser === 'object')
+		{
+			tmpSettings.SessionUser = pSessionUser;
+		}
+		return this._dispatchAuthAction('AUTH_ValidateBeaconJoin', tmpSettings);
 	}
 
 	/**
